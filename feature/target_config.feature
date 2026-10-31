@@ -1,0 +1,16 @@
+
+Feature: ECS target configuration validation
+  As an infrastructure engineer
+  I want ARGUS to validate ECS target configurations
+  So that assessments only run against valid targets
+
+  Scenario: Accept a valid ECS target configuration
+    Given an ECS target with valid region, cluster, and service identifiers
+    When ARGUS validates the target configuration
+    Then the configuration should be accepted
+
+  Scenario: Reject a target configuration missing the ECS cluster
+    Given an ECS target without a cluster identifier
+    When ARGUS validates the target configuration
+    Then the configuration should be rejected
+    And the validation error should identify the missing cluster
