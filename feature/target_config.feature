@@ -11,6 +11,18 @@ Feature: ECS target configuration validation
 
   Scenario: Reject a target configuration missing the ECS cluster
     Given an ECS target without a cluster identifier
-    When ARGUS validates the target configuration
+    When ARGUS attempts to validate the invalid target configuration
     Then the configuration should be rejected
     And the validation error should identify the missing cluster
+
+  Scenario Outline: Reject whitespace-only target identifiers
+    Given an ECS target whose <field> identifier contains only whitespace
+    When ARGUS validates the target configuration
+    Then the configuration should be rejected
+    And the validation error should identify the <field>
+
+    Examples:
+      | field   |
+      | region  |
+      | cluster |
+      | service |
