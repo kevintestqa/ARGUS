@@ -1,5 +1,5 @@
 from argus.policies.models import TargetConfig
-from pytest_bdd import given, scenario, then, when
+from pytest_bdd import given, scenario, then, when, parsers
 import pytest
 from pydantic import ValidationError
 
@@ -14,10 +14,17 @@ def test_accept_valid_target_configuration():
 @scenario(
     "../feature/target_config.feature",
     "Reject a target configuration missing the ECS cluster",
-)
+)   
 def test_reject_missing_cluster():
     """Reject an ECS target missing its cluster identifier."""
 
+@scenario(
+    "../feature/target_config.feature",
+    "Reject whitespace-only target identifiers",
+)
+def test_reject_whitespace_only_identifiers():
+    """Reject target identifiers containing only whitespace."""
+    
 @given(
     "an ECS target with valid region, cluster, and service identifiers",
     target_fixture="target_data",
@@ -40,6 +47,20 @@ def invalid_target_data():
     return {
         "region": "us-east-1",
         "service": "argus-dev-service",
+    }
+
+
+@given(
+    parsers.parse("an ECS target whose {field} identifier contains only whitespace"),
+    target_fixture="target_data",
+)
+def whitespace_only_target_data(field):
+    """Arrange an ECS target with a whitespace-only identifier."""
+    return {
+        "region": "us-east-1",
+        "cluster": "argus-dev-cluster",
+        "service": "argus-dev-service",
+        field: "   ",
     }
 
 
@@ -77,7 +98,7 @@ def configuration_is_rejected(validation_error):
     assert isinstance(validation_error, ValidationError)
     
 
-@then("the validation error should identify the missing cluster")
+@then("And the validation error should identify the absent cluster field")
 def validation_error_identifies_missing_cluster(validation_error):
     """Assert: The validation error should identify the missing cluster."""
     errors = validation_error.errors()
@@ -85,4 +106,12 @@ def validation_error_identifies_missing_cluster(validation_error):
         error["loc"] == ("cluster",) and error["type"] == "missing"
         for error in errors
 )
-  
+ 
+
+@then(parsers.parse("the validation error should identify the {field}"))
+def validation_error_identifies_field(validation_error, field):
+    errors = validation_error.errors()
+    assert any(
+        error["loc"] == (field,)
+        for error in errors
+)
