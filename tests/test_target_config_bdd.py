@@ -11,12 +11,14 @@ from pydantic import ValidationError
 def test_accept_valid_target_configuration():
     """Accept an ECS target with valid required identifiers."""
 
+
 @scenario(
     "../feature/target_config.feature",
     "Reject a target configuration missing the ECS cluster",
-)   
+)
 def test_reject_missing_cluster():
     """Reject an ECS target missing its cluster identifier."""
+
 
 @scenario(
     "../feature/target_config.feature",
@@ -24,7 +26,16 @@ def test_reject_missing_cluster():
 )
 def test_reject_whitespace_only_identifiers():
     """Reject target identifiers containing only whitespace."""
-    
+
+
+@scenario(
+    "../feature/target_config.feature",
+    "Reject identifiers with surrounding whitespace",
+)
+def test_reject_whitespace_position_identifiers():
+    """Reject identifiers with surrounding whitespace."""
+
+
 @given(
     "an ECS target with valid region, cluster, and service identifiers",
     target_fixture="target_data",
@@ -64,6 +75,24 @@ def whitespace_only_target_data(field):
     }
 
 
+@given(
+    parsers.parse("an ECS target whose {field} identifier has {position} whitespace"),
+    target_fixture="target_data",
+)
+def whitespace_position_target_data(field, position):
+    """Arrange an ECS target with leading or trailing identifier whitespace."""
+    target_data = {
+        "region": "us-east-1",
+        "cluster": "argus-dev-cluster",
+        "service": "argus-dev-service",
+    }
+    if position == "leading":
+        target_data[field] = "   " + target_data[field]
+    elif position == "trailing":
+        target_data[field] = target_data[field] + "   "
+    return target_data
+
+
 @when(
     "ARGUS validates the target configuration",
     target_fixture="validated_target",
@@ -90,28 +119,24 @@ def configuration_is_accepted(validated_target):
     assert validated_target.region == "us-east-1"
     assert validated_target.cluster == "argus-dev-cluster"
     assert validated_target.service == "argus-dev-service"
-    
+
 
 @then("the configuration should be rejected")
 def configuration_is_rejected(validation_error):
     """Assert: Reject the target and raise a validation error."""
     assert isinstance(validation_error, ValidationError)
-    
 
-@then("And the validation error should identify the absent cluster field")
+
+@then("the missing cluster should be reported as a required-field error")
 def validation_error_identifies_missing_cluster(validation_error):
     """Assert: The validation error should identify the missing cluster."""
     errors = validation_error.errors()
     assert any(
-        error["loc"] == ("cluster",) and error["type"] == "missing"
-        for error in errors
-)
- 
+        error["loc"] == ("cluster",) and error["type"] == "missing" for error in errors
+    )
+
 
 @then(parsers.parse("the validation error should identify the {field}"))
 def validation_error_identifies_field(validation_error, field):
     errors = validation_error.errors()
-    assert any(
-        error["loc"] == (field,)
-        for error in errors
-)
+    assert any(error["loc"] == (field,) for error in errors)

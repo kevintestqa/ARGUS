@@ -14,8 +14,11 @@ class TargetConfig(BaseModel):
 
     @field_validator("region", "cluster", "service")
     @classmethod
-    def reject_whitespace_only(cls, value: str) -> str:
-        """Reject identifiers containing only whitespace."""
-        if not value.strip():
-            raise ValueError("Identifier must not contain only whitespace")
+    def validate_identifier_whitespace(cls, value: str) -> str:
+        """Reject empty identifiers and leading or trailing whitespace."""
+        if value.strip() == "":
+            raise ValueError("Identifier cannot be empty or whitespace")
+        
+        if value != value.strip():
+            raise ValueError("Identifier cannot contain leading or trailing whitespace")
         return value
