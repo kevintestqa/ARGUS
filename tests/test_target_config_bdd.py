@@ -90,6 +90,8 @@ def whitespace_position_target_data(field, position):
         target_data[field] = "   " + target_data[field]
     elif position == "trailing":
         target_data[field] = target_data[field] + "   "
+    else:
+        raise ValueError(f"Unknown position: {position}")
     return target_data
 
 
@@ -140,3 +142,7 @@ def validation_error_identifies_missing_cluster(validation_error):
 def validation_error_identifies_field(validation_error, field):
     errors = validation_error.errors()
     assert any(error["loc"] == (field,) for error in errors)
+
+def test_reject_unknown_whitespace_position():
+    with pytest.raises(ValueError):
+        whitespace_position_target_data("cluster", "middle")
