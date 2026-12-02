@@ -2,88 +2,282 @@
 
 ## Overview
 
-ARGUS is an AI-assisted infrastructure assurance and testing platform designed to validate the configuration, security, and operational reliability of deployed cloud infrastructure.
+ARGUS is an infrastructure assurance and testing platform designed to verify the configuration and operational state of deployed AWS infrastructure.
 
-Initially focused on AWS, ARGUS uses independent validators to evaluate infrastructure against expected conditions, collect evidence, and identify unhealthy resources. AI provides supplementary analysis and explanations rather than serving as the sole authority for validation results.
+ARGUS uses independent validators to evaluate infrastructure against expected conditions and produce structured validation results.
 
-The long-term vision is to support multiple cloud providers.
+Future versions may incorporate AI-assisted analysis to provide explanations and recommendations. Deterministic validation remains the source of truth.
 
-## ECS Target Configuration Validation
+## Project Objectives
 
-ARGUS uses Pydantic to validate ECS target configuration identifiers, including:
+- Verify the operational state of deployed AWS infrastructure.
+- Identify infrastructure that does not meet expected conditions.
+- Produce structured, actionable validation results.
+- Separate infrastructure validation failures from execution errors.
+- Provide an extensible and maintainable validation architecture.
+
+## MVP Scope
+
+The initial release focuses exclusively on AWS Elastic Container Service (ECS).
+
+### Target Configuration Validation
+
+ARGUS uses Pydantic to validate ECS target configuration identifiers:
 
 - AWS region
-- ECS cluster
-- ECS service
+- ECS cluster name
+- ECS service name
 
-The current tests verify that required identifiers are present and reject whitespace-only values and identifiers with leading or trailing whitespace.
+Configuration validation rejects:
 
-## Debugging Finding: Overlapping BDD Step Definitions
+- Missing required identifiers
+- Empty identifiers
+- Whitespace-only identifiers
+- Identifiers containing leading or trailing whitespace
 
-### Problem
+### ECS Cluster Validation
 
-After adding tests for leading and trailing whitespace, pytest reported:
+- Verify that the requested cluster exists.
+- Verify that the returned cluster matches the requested cluster.
+- Verify that the cluster is ACTIVE.
+- Handle AWS API exceptions.
 
-**16 passed, 3 failed**
+### ECS Service Validation
 
-The three failures involved whitespace-only identifiers for `region`, `cluster`, and `service`.
+- Verify that the requested service exists.
+- Verify that the returned service matches the requested service.
+- Verify that the service is ACTIVE.
+- Verify that desired and running task counts match.
+- Handle AWS API exceptions.
+- Skip dependent validations when prerequisites are not satisfied.
 
-### Root Cause
+### ECS Target Validation
 
-Two pytest-bdd `@given` definitions could match the same Gherkin step.
+`check_aws_ecs_target` validates a `TargetConfig` end to end. The cluster is checked first; if it does not pass, service and task count checks are reported as SKIP rather than as service errors.
 
-The first expected:
+### Malformed AWS Responses
 
-```text
-an ECS target whose {field} identifier contains only whitespace
-```
+If an AWS response is missing expected fields, ARGUS reports ERROR instead of crashing or guessing.
 
-The second expected:
+## Architecture
 
-```text
-an ECS target whose {field} identifier contains {position} whitespace
-```
-
-The second parser could interpret the word `only` as the value of `{position}`.
-
-However, the corresponding Python fixture only handled `leading` and `trailing`.
-
-Consequently, the fixture returned valid configuration data instead of introducing whitespace-only values.
-
-Pydantic correctly accepted the valid data, causing the negative tests to fail.
-
-### Resolution
-
-We changed the surrounding-whitespace step to:
+ARGUS follows a layered architecture that separates AWS API communication, validation logic, and execution orchestration.
 
 ```text
-an ECS target whose {field} identifier has {position} whitespace
+Execution Layer (Planned)
+        |
+        v
+Checks Layer
+        |
+        +----> Client Layer ----> AWS API
+        |
+        +----> Validation Layer
+        |
+        v
+Structured Validation Results
+        |
+        v
+Reporting Layer (Planned)
 ```
 
-We updated both the Gherkin feature file and its corresponding Python step definition.
+### Client Layer
 
-This eliminated the overlapping step definitions.
+Responsible for communicating with AWS through the boto3 SDK.
 
-### Final Result
+The client layer retrieves infrastructure information without determining whether the infrastructure meets validation requirements.
 
-**19 tests passed.**
+### Validation Layer
 
-### Lessons Learned
+Responsible for evaluating infrastructure information against expected conditions.
 
-1. A failing automated test does not necessarily indicate an application defect.
-2. Parameterized Gherkin steps can unintentionally match other steps.
-3. Test fixtures should be inspected when unexpected validation results occur.
-4. BDD step definitions should use unambiguous wording.
-5. Unexpected parameter values should produce explicit errors rather than silently returning valid test data.
+Validators do not communicate directly with AWS. This allows validation logic to be tested independently without requiring AWS credentials or deployed infrastructure.
 
-## Future Improvement
+### Checks Layer
 
-Add an `else` branch to the surrounding-whitespace fixture to raise a `ValueError` when `position` is neither `leading` nor `trailing`.
+Responsible for coordinating infrastructure retrieval and validation.
+
+The checks layer also handles AWS API exceptions and manages dependencies between validation checks.
+
+### Reporting Layer
+
+Planned functionality responsible for presenting structured validation results to the user.
+
+## Validation Results
+
+Every validation returns a `CheckResult` (`argus/results.py`): an immutable Pydantic model with a `Status` enum, a human-readable reason, the raw `evidence` the decision was based on, and a UTC `checked_at` timestamp.
+
+ARGUS uses four validation statuses.
+
+| Status | Description |
+|--------|-------------|
+| PASS | Infrastructure meets the expected condition. |
+| FAIL | Infrastructure does not meet the expected condition. |
+| ERROR | An execution error prevents ARGUS from determining infrastructure state. |
+| SKIP | A prerequisite for validation was not satisfied. |
+
+### Example Validation Result
+
+```json
+{
+    "resource_type": "ecs_cluster",
+    "resource_id": "argus-dev-cluster",
+    "status": "PASS",
+    "reason": "ECS cluster exists and is ACTIVE",
+    "evidence": {
+        "clusterName": "argus-dev-cluster",
+        "status": "ACTIVE"
+    },
+    "checked_at": "2026-11-27T15:04:05.123456Z"
+}
+```
+
+Use `result.model_dump(mode="json")` to produce this JSON-friendly form.
+
+### Independent Validation Results
+
+ARGUS evaluates service state and task count consistency independently.
+
+For example, an ECS service can be ACTIVE while its running task count does not match its desired task count.
+
+```json
+[
+    {
+        "resource_type": "ecs_service",
+        "resource_id": "argus-dev-service",
+        "status": "PASS",
+        "reason": "ECS service exists and is ACTIVE"
+    },
+    {
+        "resource_type": "ecs_service_task_count",
+        "resource_id": "argus-dev-service",
+        "status": "FAIL",
+        "reason": "Expected 3 running tasks but found 2"
+    }
+]
+```
+
+This approach provides more precise diagnostic information than a single combined validation result.
+
+## Technology Stack
+
+| Technology | Purpose |
+|------------|---------|
+| Python | Application development |
+| Pydantic | Configuration validation |
+| boto3 | AWS SDK integration |
+| botocore | AWS exception handling |
+| pytest | Automated regression testing |
+| pytest-bdd | Behavior-driven testing |
+| unittest.mock | Dependency mocking and exception simulation |
+
+## Getting Started
+
+### Prerequisites
+
+- Python 3.9 or later
+- pip
+- Python virtual environment
+
+### Create a Virtual Environment
+
+```bash
+python3 -m venv .venv
+```
+
+### Activate the Virtual Environment
+
+```bash
+source .venv/bin/activate
+```
+
+### Install Dependencies
+
+```bash
+python -m pip install pydantic boto3 pytest pytest-bdd
+```
 
 ## Running Tests
 
-From the ARGUS project directory:
+Run the complete regression suite from the ARGUS project directory.
 
 ```bash
 python -m pytest -v
 ```
+
+For condensed test output:
+
+```bash
+python -m pytest -q
+```
+
+The mocked AWS regression tests do not require AWS credentials or deployed AWS infrastructure.
+
+## Engineering Principles
+
+ARGUS follows the following engineering principles:
+
+- Separation of concerns
+- Single-responsibility validation functions
+- Small, independently maintainable tests
+- Deterministic validation
+- Dependency injection
+- Descriptive function and test names
+- Meaningful comments and docstrings
+- Explicit exception handling
+- Efficient AWS API utilization
+
+## Development Roadmap
+
+### Phase 1 — AWS ECS MVP
+
+- [x] ECS target configuration validation
+- [x] Behavior-driven configuration tests
+- [x] ECS cluster validation
+- [x] ECS cluster API integration
+- [x] AWS exception handling for cluster checks
+- [x] Descriptive function naming convention
+- [x] ECS service API integration and regression verification
+- [x] ECS service validation and regression verification
+- [x] ECS task count validation and regression verification
+- [x] Dependent validation handling
+- [x] Unified validation result interface
+- [ ] Unified execution workflow
+- [ ] Command-line interface
+- [ ] Structured reporting
+- [ ] Live AWS infrastructure verification
+
+### Phase 2 — Infrastructure Validation Expansion
+
+Potential future capabilities include:
+
+- AWS EC2 validation
+- AWS RDS validation
+- AWS Lambda validation
+- Infrastructure security configuration checks
+- Additional operational reliability checks
+
+### Phase 3 — AI-Assisted Analysis
+
+Potential future capabilities include:
+
+- Validation result summarization
+- Failure analysis
+- Infrastructure troubleshooting recommendations
+- Context-aware explanations
+
+AI-generated analysis will supplement deterministic validation rather than replace it.
+
+## Known Limitations
+
+- The MVP is limited to AWS ECS.
+- Matching desired and running task counts does not guarantee application health or deployment stability.
+- Task count validation reports FAIL while a rolling deployment is in progress, because running and desired counts temporarily differ.
+- Validation results represent infrastructure state at the time of execution.
+- ARGUS does not automatically remediate infrastructure failures.
+- AI-assisted analysis is not part of the current MVP.
+
+## Project Status
+
+ARGUS is under active development.
+
+ECS cluster, service, and task count validation are implemented with a mocked regression suite. A unified execution workflow and command-line interface are the next development milestones.

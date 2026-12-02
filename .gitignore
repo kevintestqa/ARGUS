@@ -2,3 +2,24 @@
 .venv-py39-backup/
 __pycache__/
 .pytest_cache/
+# OS / editor
+.DS_Store
+
+# Secrets and local config (never commit)
+.env
+.env.*
+*.pem
+*.key
+credentials*
+*.tfvars
+!*.tfvars.example
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+backend.hcl
+
+# Build artifacts
+*.zip
