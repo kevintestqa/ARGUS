@@ -23,3 +23,8 @@ backend.hcl
 
 # Build artifacts
 *.zip
+
+# Python packaging
+*.egg-info/
+build/
+dist/

@@ -1,5 +1,7 @@
 # ARGUS — Agentic Reliability & Governance Unified System
 
+[![Tests](https://github.com/kevintestqa/ARGUS/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/kevintestqa/ARGUS/actions/workflows/tests.yml)
+
 ## Overview
 
 ARGUS is an infrastructure assurance and testing platform designed to verify the configuration and operational state of deployed AWS infrastructure.
